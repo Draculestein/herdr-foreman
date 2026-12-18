@@ -68,7 +68,7 @@ export class Header {
         const r = await resolveTarget(term, root, root ? this.checkouts : null);
         const next = { terminal: term.address, space: term.space, tab: term.tab, cwd: r.cwd, on: term.on, source: r.source };
         if (JSON.stringify(next) !== JSON.stringify(changesTarget())) setShared("foreman.changes", next);
-        pinChanges(next);
+        await pinChanges(next);
       } catch (e) {
         console.log(`foreman: resolving the Changes folder failed: ${e.message ?? e}`);
       } finally {

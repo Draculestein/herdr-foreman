@@ -42,7 +42,8 @@ export const showChanges = (on) => run(on ? "layout.show" : "layout.hide", { id:
 // The Changes panel is herdr-annotator. Without props it follows the focused terminal's folder,
 // which for an agent at the project root isn't a checkout, so Foreman pins it to the checkout
 // target.js resolved (Branch first). New props restart that copy: set them only when they differ.
-export function pinChanges(target) {
+// Through the app CLI: the same layout.set sent with run() from here is dropped without a word.
+export async function pinChanges(target) {
   const tree = JSON.parse(JSON.stringify(layout()));
   const block = find(tree, "fm-changes");
   if (!block?.content) return;
@@ -51,7 +52,8 @@ export function pinChanges(target) {
     : {};
   if (JSON.stringify(block.content.props ?? {}) === JSON.stringify(props)) return;
   block.content.props = props;
-  run("layout.set", { layout: tree });
+  const r = await exec("herdr-app", ["do", "layout.set", JSON.stringify({ layout: tree })], { timeout: 10000 });
+  if (r.code !== 0 || r.stdout.includes('"error"')) throw new Error(`layout.set: ${(r.stderr || r.stdout).trim()}`);
 }
 
 export function setView(view) {
