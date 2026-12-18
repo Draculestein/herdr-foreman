@@ -1,0 +1,4 @@
+# Written into mod folders by the Herdr app (API typings for editors).
+gpui-kit.d.ts
+herdr.d.ts
+result

@@ -1,0 +1,44 @@
+{
+  "nodes": {
+    "herdr-annotator": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797459342,
+        "narHash": "sha256-p+7GRaLPi1E3+tgL+/6Lsg/hBLXPcdtqQwjBkRVp1tk=",
+        "owner": "jakub-tucek",
+        "repo": "herdr-annotator",
+        "rev": "a3f8555e48a8e37f9ab7b36483fb0534487c69a5",
+        "type": "github"
+      },
+      "original": {
+        "owner": "jakub-tucek",
+        "repo": "herdr-annotator",
+        "type": "github"
+      }
+    },
+    "nixpkgs": {
+      "locked": {
+        "lastModified": 1797460341,
+        "narHash": "sha256-NxW4dvb9hbBje56jymYsBWiG0ychvcbDJknuLDnO7zE=",
+        "owner": "NixOS",
+        "repo": "nixpkgs",
+        "rev": "23bf3288d87fd6d46b0f2ef6e7050b770839f5d6",
+        "type": "github"
+      },
+      "original": {
+        "owner": "NixOS",
+        "ref": "nixos-unstable",
+        "repo": "nixpkgs",
+        "type": "github"
+      }
+    },
+    "root": {
+      "inputs": {
+        "herdr-annotator": "herdr-annotator",
+        "nixpkgs": "nixpkgs"
+      }
+    }
+  },
+  "root": "root",
+  "version": 7
+}
