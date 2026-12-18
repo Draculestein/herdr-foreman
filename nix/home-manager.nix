@@ -1,8 +1,10 @@
-# Installs Foreman into the Herdr app home (~/.config/herdr-app): its mods and herdr-annotator
-# as links, and the helper where the annotator mod looks for it. Your projects (foreman.json)
-# are personal config and stay yours.
-# The layout file is copied, not linked: Herdr writes your clicks (and Foreman the Changes
-# panel's checkout) into it. A new Foreman version replaces it; until then it stays yours.
+# Installs Foreman into the Herdr app home (~/.config/herdr-app): its mods, herdr-annotator,
+# the layout preview and the helper where the annotator mod looks for it. Your projects
+# (foreman.json) are personal config and stay yours.
+# Mods are copied, not linked: Herdr refuses mod files that resolve outside the app home, and a
+# Home Manager link resolves into the Nix store. Each switch replaces the copies (edit the repo).
+# The layout file is copied only when the repo's copy changes: Herdr writes your clicks (and
+# Foreman the Changes panel's checkout) into it.
 self:
 {
   config,
@@ -13,15 +15,14 @@ self:
 let
   cfg = config.programs.herdr-foreman;
   system = pkgs.stdenv.hostPlatform.system;
-  appHome = "herdr-app";
-  link = path: {
-    source = "${self}/${path}";
-    recursive = true;
-    # The first install replaces hand-made copies of these files.
-    force = true;
-  };
+  appHome = "${config.xdg.configHome}/herdr-app";
   layout = "${self}/layouts/foreman.json";
   stamp = "${config.xdg.stateHome}/herdr-foreman/layout-source";
+  # Herdr writes its API typings into mod folders; --exclude keeps --delete off them.
+  sync = from: to: ''
+    run mkdir -p "${to}"
+    run ${lib.getExe pkgs.rsync} -rL --delete --chmod=Du=rwx,Dgo=rx,Fu=rw,Fgo=r --exclude gpui-kit.d.ts "${from}/" "${to}/"
+  '';
 in
 {
   options.programs.herdr-foreman = {
@@ -44,24 +45,15 @@ in
   config = lib.mkIf cfg.enable {
     home.file.".local/bin/herdr-annotator".source = lib.getExe cfg.annotator.helper;
 
-    xdg.configFile = {
-      "${appHome}/mods/annotator" = {
-        source = cfg.annotator.mod;
-        recursive = true;
-      };
-      "${appHome}/mods/foreman" = link "mods/foreman";
-      "${appHome}/mods/foreman-tabs" = link "mods/foreman-tabs";
-      "${appHome}/foreman" = link "foreman";
-      "${appHome}/layouts/foreman.svg" = {
-        source = "${self}/layouts/foreman.svg";
-        force = true;
-      };
-    };
-
-    home.activation.herdrForemanLayout = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    home.activation.herdrForeman = lib.hm.dag.entryAfter [ "linkGeneration" ] ''
+      ${sync cfg.annotator.mod "${appHome}/mods/annotator"}
+      ${sync "${self}/mods/foreman" "${appHome}/mods/foreman"}
+      ${sync "${self}/mods/foreman-tabs" "${appHome}/mods/foreman-tabs"}
+      ${sync "${self}/foreman" "${appHome}/foreman"}
+      run install -m 644 "${self}/layouts/foreman.svg" "${appHome}/layouts/foreman.svg"
       if [ "$(readlink "${stamp}" 2>/dev/null)" != "${layout}" ]; then
-        run mkdir -p "${config.xdg.configHome}/${appHome}/layouts" "$(dirname "${stamp}")"
-        run install -m 644 "${layout}" "${config.xdg.configHome}/${appHome}/layouts/foreman.json"
+        run mkdir -p "$(dirname "${stamp}")"
+        run install -m 644 "${layout}" "${appHome}/layouts/foreman.json"
         run ln -sfn "${layout}" "${stamp}"
       fi
     '';
