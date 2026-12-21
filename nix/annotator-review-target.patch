@@ -1,0 +1,22 @@
+diff -r a/src/git.rs b/src/git.rs
+--- a/src/git.rs	2026-12-21 08:51:10.500487516 -0700
++++ b/src/git.rs	2026-12-21 08:51:14.837357603 -0700
+@@ -1078,8 +1078,16 @@
+         machine: scope.machine.clone(),
+         comparison: Comparison::default(),
+     };
+-    let root = required(&target_scope, &["rev-parse", "--show-toplevel"])?;
+-    if root.trim_end_matches('\n') != scope.repo {
++    // An agent started in a folder that holds checkouts (not one itself) works in the checkout
++    // below it, so it counts as being in the reviewed checkout when that lies under its folder.
++    let same_checkout = match required(&target_scope, &["rev-parse", "--show-toplevel"]) {
++        Ok(root) => root.trim_end_matches('\n') == scope.repo,
++        Err(e) if e.contains("not a git repository") => {
++            std::path::Path::new(&scope.repo).starts_with(cwd)
++        }
++        Err(e) => return Err(e),
++    };
++    if !same_checkout {
+         return Err("Target agent is in another worktree".into());
+     }
+     Ok(status)

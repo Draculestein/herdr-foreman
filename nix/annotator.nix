@@ -17,6 +17,10 @@ in
     pname = "herdr-annotator";
     inherit version src;
     cargoLock.lockFile = "${src}/Cargo.lock";
+    # Foreman agents start at the project root, which holds the checkouts but isn't one; the
+    # stock helper refuses to send them reviews ("not a git repository"). Accept an agent whose
+    # folder contains the reviewed checkout.
+    patches = [ ./annotator-review-target.patch ];
     # The tests' fake gh/hc scripts start with /usr/bin/env, which the sandbox lacks.
     postPatch = ''
       substituteInPlace tests/github.rs tests/ordering.rs tests/reviews.rs \
