@@ -1,0 +1,113 @@
+--- a/main.js
++++ b/main.js
+@@ -3,6 +3,7 @@
+ import { spaces, panes, focused, agents, exec, home, props, theme, settings, shared, setShared, run, layout, appHome, watchFolder, machines, nextCommand } from "herdr";
+ import { selectionFor, selectionPayload, selected, inlineAt, pendingComments, sessionTarget, fileStats, pathParts, commentStatus, commentLocation, reviewSummary, sendHint, unreadItems, visibleComments, layoutSidebar, reviewSidebarTransition, fullPreferences, snapshotFailure, needsFreshSnapshot, savedBaseChoice, shortRelativeDate } from "./review.js";
+ import { renderFull } from "./full.js";
++import { DiffWindow } from "./window.js";
+ import { highlightDiff, colorIdentifiers, identifierColor, isDarkColor } from "./syntax.js";
+ import { DraftLifecycle } from "./draft.js";
+ import { GithubRefresh } from "./github-refresh.js";
+@@ -68,6 +69,11 @@
+     this.ensureReviewNote(contextKey());
+     this.handle = cx.focus_handle();
+     this.diffScroll = ScrollHandle.new();
++    // Scrolling itself doesn't redraw; draw more rows when it nears the edge of the drawn ones
++    // (the wheel asks too, this covers the scrollbar and jumps).
++    this.diffWindow = new DiffWindow(this.diffScroll);
++    this.paintedRows = new WeakMap();
++    cx.timer.every(100, cx => { if (this.full && this.diffWindow.stale()) cx.notify(); });
+     this.findOpen = false; this.findIndex = 0; this.findMatches = [];
+     this.findEditor = InputState.new({ placeholder: "Find in diff" });
+     this.findEditor.on("change", (_e, cx) => { this.findIndex = 0; this.findReveal = true; cx.notify(); });
+@@ -782,11 +788,17 @@
+     const colors = { keyword: t.ansi5, string: t.ansi2, comment: t.muted,
+       number: t.ansi3, literal: t.ansi3, function: t.ansi4, type: t.ansi6, property: t.ansi4, plain: t.foreground };
+     const dark = isDarkColor(t.background);
+-    const painted = expandTabs(tokens?.some(token => token.kind !== "plain") ? tokens : [{ text: row.text, kind: "plain" }]);
+-    // The native renderer collapses ordinary spaces and draws <pre> as a
+-    // tinted, taller block, so the selection layer is an inline span with
+-    // non-breaking spaces. Both layers expand tabs the same way to line up.
+-    const body = escapeText(painted.map(token => token.text).join("")).replace(/ /g, "\u00a0");
++    // Kept per row and side: preparing the text is most of a row's cost.
++    let sides = this.paintedRows.get(row);
++    if (!sides) this.paintedRows.set(row, sides = {});
++    if (!sides[source] || sides[source].tokens !== tokens) {
++      const painted = expandTabs(tokens?.some(token => token.kind !== "plain") ? tokens : [{ text: row.text, kind: "plain" }]);
++      // The native renderer collapses ordinary spaces and draws <pre> as a
++      // tinted, taller block, so the selection layer is an inline span with
++      // non-breaking spaces. Both layers expand tabs the same way to line up.
++      sides[source] = { tokens, painted, body: escapeText(painted.map(token => token.text).join("")).replace(/ /g, "\u00a0") };
++    }
++    const { painted, body } = sides[source];
+     const id = `code-source-${JSON.stringify([this.open, source, row[source]])}`;
+     const text = TextView.html(id, `<span>${body}</span>`).selectable(true).scrollable(false).min_w(0)
+       .font_family(settings().font_family ?? "JetBrains Mono").text_size(this.full ? 13 : 12);
+--- a/full.js
++++ b/full.js
+@@ -74,15 +74,20 @@
+     marks.set(key, (marks.get(key) ?? 0) + 1);
+   }
+   const split = self.diffStyle === "split";
+-  const rows = file ? split ? splitRows(file.rows) : file.rows : [];
+-  const gaps = contextGaps(file?.rows ?? [], self.contextLines);
+-  const sourceIndices = new Map((file?.rows ?? []).map((row, index) => [row, index]));
+-  const entries = diffReaderEntries(rows, unreadItems(fileComments, self.onlyUnread), split).flatMap(entry => {
+-    const index = entry.row ? split ? entry.row.sourceIndex : sourceIndices.get(entry.row) : -1;
+-    return gaps.has(index) ? [{ key: `context-${index}`, gap: gaps.get(index) }, entry] : [entry];
+-  });
+-  if (file && gaps.has(file.rows.length)) entries.push({ key: "context-end", gap: gaps.get(file.rows.length) });
+-  const byKey = new Map(entries.map(entry => [entry.key, entry]));
++  // Only rebuilt when the diff or what it shows changes: this runs on every redraw.
++  const inputs = [data, file, split, self.contextLines, self.onlyUnread, self.showResolved];
++  if (!self.diffRows || inputs.some((value, index) => value !== self.diffRows.inputs[index])) {
++    const rows = file ? split ? splitRows(file.rows) : file.rows : [];
++    const gaps = contextGaps(file?.rows ?? [], self.contextLines);
++    const sourceIndices = new Map((file?.rows ?? []).map((row, index) => [row, index]));
++    const entries = diffReaderEntries(rows, unreadItems(fileComments, self.onlyUnread), split).flatMap(entry => {
++      const index = entry.row ? split ? entry.row.sourceIndex : sourceIndices.get(entry.row) : -1;
++      return gaps.has(index) ? [{ key: `context-${index}`, gap: gaps.get(index) }, entry] : [entry];
++    });
++    if (file && gaps.has(file.rows.length)) entries.push({ key: "context-end", gap: gaps.get(file.rows.length) });
++    self.diffRows = { inputs, entries, byKey: new Map(entries.map(entry => [entry.key, entry])) };
++  }
++  const { entries, byKey } = self.diffRows;
+   const activeComments = fileComments.filter(comment => comment.id === self.activeComment || self.activeCommentIds?.includes(comment.id));
+   const highlights = self.syntaxCache?.key === JSON.stringify([snapshot?.revision, file?.path]) ? self.syntaxCache.tokens : null;
+   const stats = file ? fileStats(file) : null, totals = snapshot ? reviewTotals(files) : null;
+@@ -152,25 +157,29 @@
+   };
+   // Rows in GPUI's lazy list cannot hold handlers, including the native text
+   // view's copy action: text highlights there but Cmd/Ctrl+C copies nothing.
+-  // Ordinary diffs render eagerly; only very large ones use the lazy list.
+-  const eager = entries.length <= (self.eagerRowLimit ?? 1500);
+-  const rowsView = eager
+-    ? v_flex().id(listId).size_full().overflow_y_scroll().track_scroll(self.diffScroll).children(entries.map((entry, index) => div().id(`entry-${entry.key}`).w_full()
++  // Ordinary diffs draw the rows near the viewport; only very large ones use the lazy list.
++  const eager = entries.length <= (self.eagerRowLimit ?? 6000);
++  const zoom = settings().zoom ?? 1, reveal = self.findReveal && currentMatch != null ? currentMatch : null;
++  const drawn = eager ? self.diffWindow.render(listId, entries, split, reveal, (entry, index) => div().id(`entry-${entry.key}`).w_full().flex_none()
++      .on_size_change(size => self.diffWindow.measure(entry, size.height / zoom))
+       .on_click((_e, cx) => itemClick(entry.key, cx))
+       // Comment text keeps its own native selection; drag-copy is for code rows.
+       .when(!entry.comments, el => el
+         .on_mouse_down("left", event => self.dragStart(index, event))
+         .on_mouse_up("left", event => self.dragEnd(index, event, side => entries.map(entry => entryText(entry, side)))))
+       .on_mouse_down("right", (event, cx) => itemSecondary(entry.key, event, cx))
+-      .child(renderEntry(entry, index))))
++      .child(renderEntry(entry, index)), height => div().flex_none().h(height)) : null;
++  const rowsView = eager
++    ? v_flex().id(listId).size_full().overflow_y_scroll().track_scroll(self.diffScroll).children(drawn.children)
+     : list(listId, entries.length, index => entries[index].key, index => renderEntry(entries[index], index))
+       .size_full().on_item_click(itemClick).on_item_secondary_click(itemSecondary);
+   // Only the eager rows scroll from code; GPUI's lazy list ignores handles.
+-  if (self.findReveal && eager && currentMatch != null) { self.diffScroll.scroll_to_item(currentMatch); self.findReveal = false; }
++  if (eager && reveal != null) { self.diffScroll.scroll_to_item(drawn.revealed); self.findReveal = false; }
+   const diff = v_flex().id("full-diff-frame").relative().flex_1().min_h(0)
+     .on_mouse_down("left", event => { self.diffPress = { event, path: file?.path, revision: snapshot?.revision }; self.diffRelease = null; })
+     .on_mouse_down("right", event => { self.diffPress = { event, path: file?.path, revision: snapshot?.revision }; })
+     .on_mouse_up("left", event => { self.diffRelease = event; })
++    .on_scroll_wheel((_event, cx) => { if (eager && self.diffWindow.stale()) cx.notify(); })
+     .when(Boolean(file && !file.loaded), el => el.child(self.diffLoading(t)))
+     .child(rowsView)
+     .child(Scrollbar.vertical(listId).absolute().inset_0());

@@ -43,9 +43,13 @@ in
   # install receipt it reports nothing to update, so upgrades come from the flake input.
   # `follow: "<key>"` in its props reads what to review from that shared value: new props restart
   # the mod and drop unsaved comments, a new location makes it keep them per checkout and tab.
+  # The window patch draws only the rows near the viewport: upstream draws them all, which for a
+  # few hundred lines takes longer than Herdr lets a render run ("could not be re-rendered").
   mod = runCommand "herdr-annotator-mod-${version}" { } ''
     cp -r ${src}/mods/annotator $out
     chmod -R u+w $out
+    patch -d $out -p1 < ${./annotator-window.patch}
+    cp ${./annotator-window.js} $out/window.js
     substituteInPlace $out/main.js \
       --replace-fail 'const fixed = props();' 'const fixed = props()?.follow ? shared(props().follow) : props();' \
       --replace-fail '`''${home()}/.local/share/herdr-annotator/update.py`' '"${src}/scripts/update.py"'
