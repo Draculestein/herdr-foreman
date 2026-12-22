@@ -37,6 +37,6 @@ export class Status {
       .child(sep())
       .child(div().truncate().child(`${c["needs-triage"]} to triage · ${c["ready-for-agent"]} ready for agent · ${c["ready-for-human"]} ready for human · ${c.claimed} in progress`))
       .child(div().flex_1())
-      .child(div().truncate().text_color(t.dim).child("Ctrl+Shift+G agents/terminals · B board · J next agent · D new agent · A issue · I changes"));
+      .child(div().truncate().text_color(t.dim).child("Ctrl+Shift+G agents/terminals · B board · J next agent · D new agent · A issue · I changes · Y drawer"));
   }
 }

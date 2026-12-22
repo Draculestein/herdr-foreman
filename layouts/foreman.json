@@ -58,13 +58,12 @@
                     { "id": "tabs", "type": "block", "size": { "px": 42 }, "content": { "mod": "foreman-tabs" } },
                     {
                       "id": "fm-work",
-                      "type": "row",
-                      "gap": 8,
+                      "type": "stack",
+                      "active": "main",
                       "children": [
                         {
                           "id": "main",
                           "type": "block",
-                          "size": { "weight": 1 },
                           "content": {
                             "tab": "active",
                             "pane": {
@@ -79,15 +78,30 @@
                           }
                         },
                         {
-                          "id": "fm-panel",
+                          "id": "fm-review",
                           "type": "column",
-                          "size": { "weight": 1 },
-                          "min": 320,
-                          "hidden": true,
                           "resizable": false,
                           "children": [
                             { "id": "fm-changes-head", "type": "block", "size": { "px": 44 }, "content": { "mod": "foreman", "props": { "role": "changes-head" } } },
-                            { "id": "fm-changes", "type": "block", "content": { "mod": "annotator", "props": {} } }
+                            {
+                              "id": "fm-review-body",
+                              "type": "column",
+                              "gap": 8,
+                              "children": [
+                                { "id": "fm-changes", "type": "block", "size": { "weight": 2 }, "min": 240, "content": { "mod": "annotator", "props": { "presentation": "full", "follow": "foreman.review" } } },
+                                {
+                                  "id": "fm-drawer",
+                                  "type": "block",
+                                  "size": { "weight": 1 },
+                                  "min": 120,
+                                  "hidden": true,
+                                  "radius": 10,
+                                  "background": "background",
+                                  "border": { "width": 1, "color": "border" },
+                                  "content": { "mod": "foreman", "props": { "role": "no-terminal" } }
+                                }
+                              ]
+                            }
                           ]
                         }
                       ]

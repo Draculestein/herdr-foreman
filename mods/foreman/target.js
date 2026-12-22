@@ -19,10 +19,11 @@ export function setChangesPick(address, folder) {
   setShared("foreman.changesPick", all);
 }
 
-// The focused terminal (a pane in a tab): {address, space, tab, cwd, on, title}.
+// The focused terminal (a pane in a tab, also when its drawer copy has the keyboard):
+// {address, space, tab, cwd, on, title}.
 export function focusedTerminal() {
   const f = focused();
-  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : null;
+  const pane = f?.pane ? panes().find((p) => p.pane === f.pane) : f?.terminal ? panes().find((p) => p.terminal === f.terminal) : null;
   const space = spaces().find((s) => s.active);
   return { address: pane?.terminal ?? f?.terminal ?? null, space: f?.space ?? space?.id ?? null, tab: f?.tab ?? pane?.tab ?? null,
     cwd: pane?.cwd || f?.cwd || space?.folder || null, on: space?.machine ?? null, title: pane?.title ?? "" };

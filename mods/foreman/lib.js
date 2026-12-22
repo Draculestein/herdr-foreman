@@ -35,30 +35,54 @@ export function centerView() {
   const active = find(layout(), "fm-center")?.active;
   return VIEWS.find((v) => VIEW_CHILD[v] === active) ?? "agents";
 }
-// The right panel is Changes only (Terminals view): hidden unless toggled on.
-export const changesOn = () => { const n = find(layout(), "fm-panel"); return Boolean(n) && !n.hidden; };
-export const showChanges = (on) => run(on ? "layout.show" : "layout.hide", { id: "fm-panel" });
+// Terminals view shows the panes or, in their place, Changes: the full-width review with an
+// optional drawer below it holding the reviewed terminal.
+export const changesOn = () => find(layout(), "fm-work")?.active === "fm-review";
+export const drawerOn = () => { const n = find(layout(), "fm-drawer"); return Boolean(n) && !n.hidden; };
+// An agent that wants you: its terminal, not its diff.
+export function focusAgent(address) {
+  if (changesOn()) run("layout.select", { stack: "fm-work", child: "main" });
+  run("agent.focus", { terminal: address });
+}
+// Each switch also moves the keyboard to what it shows, with one command: annotator.focus
+// arrives late and would take the keyboard back from a pane.focus sent after it.
+export function showChanges(on, terminal) {
+  run("layout.select", { stack: "fm-work", child: on ? "fm-review" : "main" });
+  if (on) run("annotator.focus");
+  else if (terminal) run("pane.focus", { terminal });
+}
+// Opens the review too when it isn't shown.
+export function showDrawer(on, terminal) {
+  if (on && !changesOn()) run("layout.select", { stack: "fm-work", child: "fm-review" });
+  run(on ? "layout.show" : "layout.hide", { id: "fm-drawer" });
+  if (!on) run("annotator.focus");
+  else if (terminal) run("pane.focus", { terminal });
+}
 
-// The Changes panel is herdr-annotator. Without props it follows the focused terminal's folder,
-// which for an agent at the project root isn't a checkout, so Foreman pins it to the checkout
-// target.js resolved (Branch first). New props restart that copy: set them only when they differ.
+// Changes is herdr-annotator's full view. On its own it follows the focused terminal's folder,
+// which for an agent at the project root isn't a checkout, so Foreman points it at the checkout
+// target.js resolved, and the drawer at its terminal. The review reads shared("foreman.review")
+// (its `follow` prop, nix/annotator.nix), never new props: those restart it and drop unsaved
+// comments. The drawer has no such state and is set in the layout.
 // Through the app CLI: the same layout.set sent with run() from here is dropped without a word.
 export async function pinChanges(target) {
+  const review = target?.cwd
+    ? { scope: { repo: target.cwd, machine: target.on ?? null }, space: target.space ?? null, tab: target.tab ?? null }
+    : null;
+  if (JSON.stringify(review) !== JSON.stringify(shared("foreman.review") ?? null)) setShared("foreman.review", review);
   const tree = JSON.parse(JSON.stringify(layout()));
-  const block = find(tree, "fm-changes");
-  if (!block?.content) return;
-  const props = target?.cwd
-    ? { scope: { repo: target.cwd, machine: target.on ?? null, comparison: { mode: "branch" } }, space: target.space ?? null, tab: target.tab ?? null }
-    : {};
-  if (JSON.stringify(block.content.props ?? {}) === JSON.stringify(props)) return;
-  block.content.props = props;
+  const drawer = find(tree, "fm-drawer");
+  if (!drawer) return;
+  const content = target?.terminal ? { terminal: target.terminal } : { mod: "foreman", props: { role: "no-terminal" } };
+  if (JSON.stringify(drawer.content) === JSON.stringify(content)) return;
+  drawer.content = content;
   const r = await exec("herdr-app", ["do", "layout.set", JSON.stringify({ layout: tree })], { timeout: 10000 });
   if (r.code !== 0 || r.stdout.includes('"error"')) throw new Error(`layout.set: ${(r.stderr || r.stdout).trim()}`);
 }
 
 export function setView(view) {
   run("layout.select", { stack: "fm-center", child: VIEW_CHILD[view] ?? VIEW_CHILD.agents });
-  if (view !== "terms" && changesOn()) showChanges(false);
+  if (changesOn()) showChanges(false);
 }
 
 export function openAgent(a) {

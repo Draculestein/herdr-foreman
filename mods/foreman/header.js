@@ -3,10 +3,10 @@
 // (target.js): in Terminals view it resolves which checkout the focused terminal works in.
 import { div, svg } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { spaces, focused, theme, run, exec, setShared, openOverlay, nextCommand } from "herdr";
+import { spaces, focused, theme, exec, setShared, openOverlay, nextCommand } from "herdr";
 import { PROJECT_COLOR } from "./projects.js";
 import {
-  checking, badge, dot, button, tilde, centerView, changesOn, showChanges, pinChanges, setView, openIssue, openNewAgent, openTerminal, openProject,
+  checking, badge, dot, button, tilde, centerView, changesOn, showChanges, drawerOn, showDrawer, focusAgent, pinChanges, setView, openIssue, openNewAgent, openTerminal, openProject,
   nextAttention, activeProject, othersNeedingYou, projectState, GREEN, RED, MONO,
 } from "./lib.js";
 import { focusedTerminal, titleFragment, changesPick, changesTarget, checkouts, resolveTarget, diffBase } from "./target.js";
@@ -31,7 +31,10 @@ export class Header {
     });
     cx.timer.every(10000, (cx) => {
       if (centerView() !== "terms") return;
-      this.resolve(cx, Date.now() - this.resolvedAt > RESOLVE_AGAIN);
+      // An open review shouldn't move to another checkout while you read it: only look again
+      // when there is no checkout yet.
+      const settled = changesOn() && changesTarget()?.source !== "none";
+      this.resolve(cx, !settled && Date.now() - this.resolvedAt > RESOLVE_AGAIN);
       this.numstat(cx);
     });
   }
@@ -40,18 +43,28 @@ export class Header {
     if (c === "toggle") setView(centerView() === "terms" ? "agents" : "terms");
     else if (c === "next") {
       const a = nextAttention(focused()?.agent);
-      if (a) run("agent.focus", { terminal: a.address });
+      if (a) focusAgent(a.address);
     } else if (c === "agents" || c === "board" || c === "terms") setView(c);
-    else if (c === "changes") showChanges(!changesOn());
+    else if (c === "changes") this.toggleChanges();
+    else if (c === "drawer") this.toggleDrawer();
     else if (c === "terminal") openTerminal();
     else if (c === "issue") openIssue();
     else if (c === "agent") openNewAgent();
     else if (c === "project") openProject();
   }
 
+  toggleChanges() { showChanges(!changesOn(), changesTarget()?.terminal); }
+
+  // Outside the review the key opens both: it asks for the terminal under the review.
+  toggleDrawer() {
+    if (centerView() !== "terms") return;
+    showDrawer(!changesOn() || !drawerOn(), changesTarget()?.terminal);
+  }
+
   // Publishes shared("foreman.changes") for the focused terminal when what decides it changed.
   resolve(cx, force = false) {
     const term = focusedTerminal(), project = activeProject();
+    if (!term.address && changesTarget()?.space === term.space) return; // a tab without terminals
     const root = project && !project.root.includes(":") ? project.root : null;
     const sig = JSON.stringify([term.address, term.cwd, term.on, titleFragment(term.title), changesPick(term.address), root]);
     if (!force && sig === this.targetSig) return;
@@ -135,8 +148,8 @@ export class Header {
     return h_flex().id("fm-changes-toggle").h(26).px(9).gap(6).items_center().rounded(5).cursor_pointer().text_size(12)
       .border_1().border_color(on ? t.accent : t.input).bg(on ? t.selected : t.raised).text_color(t.foreground)
       .hover((x) => x.bg(t.hover))
-      .tooltip("Show what the focused terminal's checkout changed since its branch left the default branch, untracked files included (Ctrl+Shift+I)")
-      .on_click(() => showChanges(!on))
+      .tooltip("Switch between the terminal and what its checkout changed since its branch left the default branch, untracked files included (Ctrl+Shift+I)")
+      .on_click(() => this.toggleChanges())
       .child(svg("mods/foreman/icons/branch.svg").size(13).text_color(t.muted))
       .child("Changes")
       .child(div().font_family(MONO).text_size(11).text_color(GREEN).child(`+${this.stat.add}`))
@@ -151,7 +164,7 @@ export class Header {
       .border_1().border_color(t.blocked + "88").bg(t.raised).text_size(11.5).text_color(t.blocked)
       .hover((x) => x.bg(t.hover))
       .tooltip(`An agent asks in ${names.join(", ")}`)
-      .on_click(() => run("agent.focus", { terminal: others[0].agent.address }))
+      .on_click(() => focusAgent(others[0].agent.address))
       .child(dot(t, "blocked", 6))
       .child(others.length === 1 ? `${names[0]}: ${total} need you` : `${total} need you elsewhere`);
   }

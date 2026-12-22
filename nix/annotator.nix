@@ -41,10 +41,13 @@ in
   # The mod runs its updater as `python3 ~/.local/share/herdr-annotator/update.py` and closes
   # its editors until that answers. Point it at the store copy and a store python: without an
   # install receipt it reports nothing to update, so upgrades come from the flake input.
+  # `follow: "<key>"` in its props reads what to review from that shared value: new props restart
+  # the mod and drop unsaved comments, a new location makes it keep them per checkout and tab.
   mod = runCommand "herdr-annotator-mod-${version}" { } ''
     cp -r ${src}/mods/annotator $out
     chmod -R u+w $out
     substituteInPlace $out/main.js \
+      --replace-fail 'const fixed = props();' 'const fixed = props()?.follow ? shared(props().follow) : props();' \
       --replace-fail '`''${home()}/.local/share/herdr-annotator/update.py`' '"${src}/scripts/update.py"'
     substituteInPlace $out/updates.js \
       --replace-fail 'exec("python3",' 'exec("${python3}/bin/python3",'
